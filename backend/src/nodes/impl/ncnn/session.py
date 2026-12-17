@@ -3,17 +3,9 @@ from __future__ import annotations
 import tempfile
 from weakref import WeakKeyDictionary
 
-try:
-    from ncnn_vulkan import ncnn
-
-    use_gpu = True
-except ImportError:
-    from ncnn import ncnn  # type: ignore
-
-    use_gpu = False
-
 from packages.chaiNNer_ncnn.settings import NcnnSettings
 
+from .backend import ncnn, use_gpu
 from .model import NcnnModelWrapper
 
 

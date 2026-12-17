@@ -26,12 +26,16 @@ package = add_package(
         " may fail, due to NCNN on Vulkan being experimental."
     ),
     dependencies=[
+        # Upstream ncnn (Tencent) with Vulkan. Unlike the ncnn-vulkan 2023.6.18
+        # fork it supports the layers pnnx emits for transformer models such as
+        # DAT (Gemm with constant operands, MatMul, LayerNorm, GELU, expression
+        # reshapes) and Vulkan cooperative matrices.
         Dependency(
             display_name="NCNN",
-            pypi_name="ncnn-vulkan",
-            version="2023.6.18",
-            size_estimate=7 * MB if is_mac else 4 * MB,
-            import_name="ncnn_vulkan",
+            pypi_name="ncnn",
+            version="1.0.20261020",
+            size_estimate=12 * MB,
+            import_name="ncnn",
         ),
     ],
     icon="NCNN",

@@ -157,6 +157,15 @@ package = add_package(
             version="0.2.0",
             size_estimate=83 * KB,
         ),
+        # PyTorch -> NCNN converter (Tencent), used by Convert To NCNN for
+        # architectures the ONNX route cannot handle (DAT). Its only requirement
+        # is torch, which the pin above already satisfies.
+        Dependency(
+            display_name="PNNX",
+            pypi_name="pnnx",
+            version="20261020",
+            size_estimate=34 * MB,
+        ),
     ],
     icon="PyTorch",
     color="#DD6B20",

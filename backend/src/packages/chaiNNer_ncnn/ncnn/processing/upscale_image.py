@@ -5,19 +5,11 @@ from contextlib import contextmanager
 import cv2
 import numpy as np
 
-try:
-    from ncnn_vulkan import ncnn
-
-    use_gpu = True
-except ImportError:
-    from ncnn import ncnn  # type: ignore
-
-    use_gpu = False
-
 from api import NodeContext, Progress
 from logger import logger
 from nodes.groups import Condition, if_enum_group, if_group
 from nodes.impl.ncnn.auto_split import ncnn_auto_split
+from nodes.impl.ncnn.backend import ncnn, use_gpu
 from nodes.impl.ncnn.model import NcnnModelWrapper
 from nodes.impl.ncnn.session import get_ncnn_net
 from nodes.impl.upscale.auto_split_tiles import (
@@ -28,7 +20,7 @@ from nodes.impl.upscale.auto_split_tiles import (
     parse_tile_size_input,
 )
 from nodes.impl.upscale.convenient_upscale import convenient_upscale
-from nodes.impl.upscale.tiler import MaxTileSize
+from nodes.impl.upscale.tiler import ExactTileSize, MaxTileSize, Tiler
 from nodes.properties.inputs import (
     BoolInput,
     ImageInput,
@@ -112,6 +104,12 @@ def upscale_impl(
                 estimate_tile_size(heap_budget_bytes, int(model_size_estimate), img, 4)
             )
 
+        def make_tiler() -> Tiler:
+            # Models converted with pnnx (e.g. DAT) only accept one input size.
+            if model.fixed_size is not None:
+                return ExactTileSize(model.fixed_size)
+            return parse_tile_size_input(tile_size, estimate)
+
         if use_gpu:
             vkdev = ncnn.get_gpu_device(settings.gpu_index)
 
@@ -126,7 +124,7 @@ def upscale_impl(
                     output_name=output_name,
                     blob_vkallocator=blob_vkallocator,
                     staging_vkallocator=staging_vkallocator,
-                    tiler=parse_tile_size_input(tile_size, estimate),
+                    tiler=make_tiler(),
                     progress=progress,
                 )
         else:
@@ -137,7 +135,7 @@ def upscale_impl(
                 output_name=output_name,
                 blob_vkallocator=None,
                 staging_vkallocator=None,
-                tiler=parse_tile_size_input(tile_size, estimate),
+                tiler=make_tiler(),
                 progress=progress,
             )
     except (RuntimeError, ValueError):
@@ -163,6 +161,7 @@ def upscale_impl(
             "This works by splitting the image into tiles (with overlap), upscaling each tile individually, and seamlessly recombining them.",
             "Generally it's recommended to use the largest tile size possible for best performance (with the ideal scenario being no tiling at all), but depending on the model and image size, this may not be possible.",
             "If you are having issues with the automatic mode, you can manually select a tile size, or set a memory budget limit. On certain machines, a very small tile size such as 256 or 128 might be required for it to work at all.",
+            "Models that only accept one input size (e.g. DAT converted with pnnx) always use that size as the tile size.",
         ),
         if_enum_group(2, CUSTOM)(
             NumberInput(

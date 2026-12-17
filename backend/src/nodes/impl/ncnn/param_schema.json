@@ -1626,7 +1626,86 @@
       "paramPhase": "transB",
       "defaultValue": 0
     },
-    "weightOrder": {}
+    "4": {
+      "paramId": "4",
+      "paramPhase": "constantA",
+      "defaultValue": 0
+    },
+    "5": {
+      "paramId": "5",
+      "paramPhase": "constantB",
+      "defaultValue": 0
+    },
+    "6": {
+      "paramId": "6",
+      "paramPhase": "constantC",
+      "defaultValue": 0
+    },
+    "7": {
+      "paramId": "7",
+      "paramPhase": "constantM",
+      "defaultValue": 0
+    },
+    "8": {
+      "paramId": "8",
+      "paramPhase": "constantN",
+      "defaultValue": 0
+    },
+    "9": {
+      "paramId": "9",
+      "paramPhase": "constantK",
+      "defaultValue": 0
+    },
+    "10": {
+      "paramId": "10",
+      "paramPhase": "constant_broadcast_type_C",
+      "defaultValue": 0
+    },
+    "11": {
+      "paramId": "11",
+      "paramPhase": "output_N1M",
+      "defaultValue": 0
+    },
+    "12": {
+      "paramId": "12",
+      "paramPhase": "output_elempack",
+      "defaultValue": 0
+    },
+    "13": {
+      "paramId": "13",
+      "paramPhase": "output_elemtype",
+      "defaultValue": 0
+    },
+    "14": {
+      "paramId": "14",
+      "paramPhase": "output_transpose",
+      "defaultValue": 0
+    },
+    "18": {
+      "paramId": "18",
+      "paramPhase": "quantize_term",
+      "defaultValue": 0
+    },
+    "20": {
+      "paramId": "20",
+      "paramPhase": "constant_TILE_M",
+      "defaultValue": 0
+    },
+    "21": {
+      "paramId": "21",
+      "paramPhase": "constant_TILE_N",
+      "defaultValue": 0
+    },
+    "22": {
+      "paramId": "22",
+      "paramPhase": "constant_TILE_K",
+      "defaultValue": 0
+    },
+    "weightOrder": {
+      "A": [1],
+      "B": [1],
+      "C": [1]
+    }
   },
   "GLU": {
     "0": {
@@ -1951,6 +2030,16 @@
       "paramId": "2",
       "paramPhase": "c",
       "defaultValue": 0
+    },
+    "11": {
+      "paramId": "11",
+      "paramPhase": "d",
+      "defaultValue": 0
+    },
+    "21": {
+      "paramId": "21",
+      "paramPhase": "load_type",
+      "defaultValue": 1
     },
     "weightOrder": {
       "data": [1]
@@ -2568,7 +2657,7 @@
     "1": {
       "paramId": "1",
       "paramPhase": "reduce_all",
-      "defaultValue": 0
+      "defaultValue": 1
     },
     "2": {
       "paramId": "2",
@@ -2660,6 +2749,27 @@
       "paramId": "3",
       "paramPhase": "permute",
       "defaultValue": 0
+    },
+    "11": {
+      "paramId": "11",
+      "paramPhase": "d",
+      "defaultValue": -233
+    },
+    "6": {
+      "paramId": "6",
+      "paramPhase": "shape_expr",
+      "defaultValue": "",
+      "type": "string"
+    },
+    "12": {
+      "paramId": "12",
+      "paramPhase": "input_batch_axis",
+      "defaultValue": 233
+    },
+    "13": {
+      "paramId": "13",
+      "paramPhase": "output_batch_axis",
+      "defaultValue": 233
     },
     "weightOrder": {}
   },
@@ -2792,6 +2902,11 @@
       "paramPhase": "axis",
       "defaultValue": 0
     },
+    "2": {
+      "paramId": "2",
+      "paramPhase": "indices",
+      "defaultValue": []
+    },
     "weightOrder": {}
   },
   "Softmax": {
@@ -2803,7 +2918,7 @@
     "1": {
       "paramId": "1",
       "paramPhase": "fixbug0",
-      "defaultValue": 1
+      "defaultValue": 0
     },
     "weightOrder": {}
   },
@@ -2960,6 +3075,14 @@
       "paramId": "6",
       "paramPhase": "anchors_scale",
       "defaultValue": []
+    },
+    "weightOrder": {}
+  },
+  "MatMul": {
+    "0": {
+      "paramId": "0",
+      "paramPhase": "transB",
+      "defaultValue": 0
     },
     "weightOrder": {}
   }

@@ -1,15 +1,7 @@
 from dataclasses import dataclass
 
-try:
-    from ncnn_vulkan import ncnn
-
-    use_gpu = True
-except ImportError:
-    from ncnn import ncnn  # type: ignore
-
-    use_gpu = False
-
 from api import DropdownSetting, NodeContext, NumberSetting, ToggleSetting
+from nodes.impl.ncnn.backend import ncnn, use_gpu
 from system import is_arm_mac
 
 from . import package

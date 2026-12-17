@@ -12,6 +12,11 @@ from logger import logger
 
 from ...utils.checked_cast import checked_cast
 
+def _is_string_param(op: str, pid: str) -> bool:
+    """Whether a param holds a quoted string (e.g. Reshape's shape expression)."""
+    return param_schema.get(op, {}).get(pid, {}).get("type") == "string"
+
+
 param_schema_file = os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "param_schema.json"
 )
@@ -21,6 +26,22 @@ with open(param_schema_file, encoding="utf-8") as schemaf:
 DTYPE_FP32 = b"\x00\x00\x00\x00"
 DTYPE_FP16 = b"\x47\x6b\x30\x01"
 DTYPE_DICT = {b"\x00\x00\x00\x00": np.float32, b"\x47\x6b\x30\x01": np.float16}
+
+
+def _read_weight(binf: BufferedReader, nbytes: int, dtype: type) -> np.ndarray:
+    """Read tagged weight data; ncnn pads fp16 arrays to a multiple of 4 bytes."""
+    data = np.frombuffer(binf.read(nbytes), dtype)
+    if dtype is np.float16 and nbytes % 4:
+        binf.read(4 - nbytes % 4)
+    return data
+
+
+def _weight_bytes(w: NcnnWeight) -> bytes:
+    """Tag and data of a weight as ncnn stores it (fp16 padded to 4 bytes)."""
+    data = np.ndarray.tobytes(w.weight)
+    if w.quantize_tag == DTYPE_FP16 and len(data) % 4:
+        data += b"\x00" * (4 - len(data) % 4)
+    return w.quantize_tag + data
 
 
 class UnaryOpTypes:
@@ -210,7 +231,7 @@ class NcnnParamCollection:
 
             default_value = param["defaultValue"]
             value = param["defaultValue"]
-            if isinstance(value, str):
+            if isinstance(value, str) and not _is_string_param(self.op, idstr):
                 for key, val in list(param_dict.items())[:-1]:
                     if value == val["paramPhase"]:
                         try:
@@ -257,7 +278,11 @@ class NcnnParamCollection:
         for v in self.param_dict.values():
             if v.value == v.default:
                 continue
-            if isinstance(v.default, str) and "FLT_MAX" not in v.default:
+            if (
+                isinstance(v.default, str)
+                and "FLT_MAX" not in v.default
+                and not _is_string_param(self.op, v.id)
+            ):
                 pid = None
                 for key, val in list(param_dict.items())[:-1]:
                     if v.default == val["paramPhase"]:
@@ -444,9 +469,7 @@ class NcnnModel:
                     (weight_a.weight * alpha_a + weight_b.weight * (1 - alpha_a)),
                     weight_a.quantize_tag,
                 )
-                layer_bytes_list.append(
-                    weight_c.quantize_tag + weight_c.weight.tobytes()
-                )
+                layer_bytes_list.append(_weight_bytes(weight_c))
 
                 weights_interp[weight_name] = weight_c
 
@@ -472,7 +495,6 @@ class NcnnModel:
     def parse_param_layer(self, layer_str: str) -> tuple[str, NcnnLayer]:
         param_list = layer_str.strip().split()
         op_type, name = param_list[:2]
-        assert op_type != "MemoryData", "This NCNN param file contains invalid layers"
 
         num_inputs = int(param_list[2])
         num_outputs = int(param_list[3])
@@ -493,6 +515,9 @@ class NcnnModel:
                     v.append(vi)
                 k = abs(k + 23300)
                 ks = str(k)
+            elif vs.startswith('"'):
+                # quoted string, kept with its quotes so it is written back as is
+                v = vs
             elif "." in vs or "e" in vs:
                 v = float(vs)
             else:
@@ -561,7 +586,7 @@ class NcnnModel:
                 num_input = weight_data_length // num_filters // kernel_w // kernel_h
                 shape = (num_filters, num_input, kernel_h, kernel_w)
 
-            weight_data = np.frombuffer(binf.read(weight_data_size), dtype)
+            weight_data = _read_weight(binf, weight_data_size, dtype)
             weight_data = weight_data.reshape(shape)
             weight_dict["weight"] = NcnnWeight(weight_data, quantize_tag)
 
@@ -587,7 +612,7 @@ class NcnnModel:
             num_input = weight_data_length // num_filters // kernel_w // kernel_h
             shape = (num_filters, num_input, kernel_h, kernel_w)
 
-            weight_data = np.frombuffer(binf.read(weight_data_size), dtype)
+            weight_data = _read_weight(binf, weight_data_size, dtype)
             weight_data = weight_data.reshape(shape)
             weight_dict["weight"] = NcnnWeight(weight_data, quantize_tag)
 
@@ -605,7 +630,7 @@ class NcnnModel:
                 if quantize_tag == DTYPE_FP16
                 else weight_data_length * 4
             )
-            weight_data = np.frombuffer(binf.read(weight_data_size), dtype)
+            weight_data = _read_weight(binf, weight_data_size, dtype)
             num_output = layer.params[0].value
             assert isinstance(num_output, int), "Num output must be int"
             num_input = weight_data_length // num_output
@@ -634,7 +659,7 @@ class NcnnModel:
                     if quantize_tag == DTYPE_FP16
                     else scale_data_length * 4
                 )
-                scale_data = np.frombuffer(binf.read(scale_data_size), dtype)
+                scale_data = _read_weight(binf, scale_data_size, dtype)
                 weight_dict["weight"] = NcnnWeight(scale_data, quantize_tag)
 
                 has_bias = layer.params[1].value
@@ -643,11 +668,57 @@ class NcnnModel:
                         binf.read(scale_data_length * 4), np.float32
                     )
                     weight_dict["bias"] = NcnnWeight(bias_data)
+        elif op_type == "LayerNorm":
+            if layer.params[2].value:
+                affine_size = checked_cast(int, layer.params[0].value)
+                for key in ("gamma", "beta"):
+                    data = np.frombuffer(binf.read(affine_size * 4), np.float32)
+                    weight_dict[key] = NcnnWeight(data)
+        elif op_type == "MemoryData":
+            dims = [
+                checked_cast(int, layer.params[pid].value) for pid in (2, 11, 1, 0)
+            ]  # c, d, h, w
+            dims = [d for d in dims if d != 0]
+            if dims:
+                weight_dict["data"] = NcnnModel._read_mat(
+                    binf, dims, checked_cast(int, layer.params[21].value) == 0
+                )
+        elif op_type == "Gemm":
+            assert checked_cast(int, layer.params[18].value) == 0, (
+                "Quantized (int8) Gemm layers are not supported"
+            )
+            m = checked_cast(int, layer.params[7].value)
+            n = checked_cast(int, layer.params[8].value)
+            k = checked_cast(int, layer.params[9].value)
+            if layer.params[4].value == 1:
+                shape = [m, k] if layer.params[2].value == 0 else [k, m]
+                weight_dict["A"] = NcnnModel._read_mat(binf, shape, True)
+            if layer.params[5].value == 1:
+                shape = [k, n] if layer.params[3].value == 0 else [n, k]
+                weight_dict["B"] = NcnnModel._read_mat(binf, shape, True)
+            broadcast_c = checked_cast(int, layer.params[10].value)
+            if layer.params[6].value == 1 and broadcast_c != -1:
+                shape = {0: [1], 1: [m], 2: [m, 1], 3: [m, n], 4: [1, n]}[broadcast_c]
+                weight_dict["C"] = NcnnModel._read_mat(binf, shape, True)
         elif len(layer.params.weight_order) != 0:
             error_msg = f"Load weights not added for {op_type} yet, please report"
             raise ValueError(error_msg)
 
         return weight_dict
+
+    @staticmethod
+    def _read_mat(binf: BufferedReader, shape: list[int], tagged: bool) -> NcnnWeight:
+        """
+        One ModelBin::load: with `tagged` (load type 0) a 4-byte storage tag
+        (fp32 or fp16) precedes the data, otherwise it is raw fp32.
+        """
+        count = int(np.prod(shape))
+        quantize_tag = binf.read(4) if tagged else b""
+        if tagged and quantize_tag not in DTYPE_DICT:
+            raise ValueError("Unsupported NCNN weight storage (only fp32 and fp16)")
+        dtype = DTYPE_DICT[quantize_tag] if tagged else np.float32
+        data = _read_weight(binf, count * np.dtype(dtype).itemsize, dtype)
+        return NcnnWeight(data.reshape(shape), quantize_tag)
 
     def write_param(self, filename: Path | str = "") -> str:
         with StringIO() as p:
@@ -682,7 +753,7 @@ class NcnnModel:
 
     def serialize_weights(self) -> bytes:
         layer_weights = [
-            b"".join((w.quantize_tag, np.ndarray.tobytes(w.weight)))
+            _weight_bytes(w)
             for l in self.layers
             for w in l.weight_data.values()
             if l.weight_data and l.op_type != "ncnnfused"
@@ -725,11 +796,28 @@ class NcnnModelWrapper:
     def __init__(self, model: NcnnModel) -> None:
         self.model: NcnnModel = model
         scale, in_nc, out_nc, nf, fp = NcnnModelWrapper.get_broadcast_data(model)
+        self.fixed_size: tuple[int, int] | None = NcnnModelWrapper.get_fixed_size(model)
         self.scale: int = scale
         self.nf: int = nf
         self.in_nc: int = in_nc
         self.out_nc: int = out_nc
         self.fp: str = fp
+
+    @staticmethod
+    def get_fixed_size(model: NcnnModel) -> tuple[int, int] | None:
+        """
+        (width, height) when the model only accepts inputs of one size, as
+        recorded in the params of its Input layer (e.g. transformer models
+        converted with pnnx, whose window and mask shapes are fixed).
+        """
+        for layer in model.layers:
+            if layer.op_type == "Input":
+                w = checked_cast(int, layer.params[0].value)
+                h = checked_cast(int, layer.params[1].value)
+                if w > 0 and h > 0:
+                    return w, h
+                return None
+        return None
 
     @staticmethod
     def get_broadcast_data(model: NcnnModel) -> tuple[int, int, int, int, str]:
@@ -768,6 +856,8 @@ class NcnnModelWrapper:
 
                 scale /= checked_cast(int, layer.params[3].value)
                 current_conv = layer
+                # only pixel shuffles after the last convolution reduce its channels
+                pixel_shuffle = 1
             elif layer.op_type in ("Deconvolution", "DeconvolutionDepthWise"):
                 if found_first_conv is not True:
                     nf, in_nc = NcnnModelWrapper.get_nf_and_in_nc(layer)
@@ -775,6 +865,7 @@ class NcnnModelWrapper:
 
                 scale *= checked_cast(int, layer.params[3].value)
                 current_conv = layer
+                pixel_shuffle = 1
 
         assert current_conv is not None, (
             "Cannot broadcast; model has no Convolution layers"

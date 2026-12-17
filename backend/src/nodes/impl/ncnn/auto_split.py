@@ -4,21 +4,13 @@ import gc
 
 import numpy as np
 
-try:
-    from ncnn_vulkan import ncnn
-
-    use_gpu = True
-except ImportError:
-    from ncnn import ncnn  # type: ignore
-
-    use_gpu = False
-
 from api import Progress
 from logger import logger
 
 from ...utils.utils import get_h_w_c
 from ..image_utils import to_uint8
 from ..upscale.auto_split import Split, Tiler, auto_split
+from .backend import ncnn, use_gpu
 
 
 def ncnn_auto_split(
@@ -33,7 +25,9 @@ def ncnn_auto_split(
 ) -> np.ndarray:
     def upscale(img: np.ndarray, _: object):
         ex = net.create_extractor()
-        if use_gpu:
+        # The official ncnn Python package does not expose these setters; its
+        # extractor then uses the device's default allocators.
+        if use_gpu and hasattr(ex, "set_blob_vkallocator"):
             ex.set_blob_vkallocator(blob_vkallocator)
             ex.set_workspace_vkallocator(blob_vkallocator)
             ex.set_staging_vkallocator(staging_vkallocator)
