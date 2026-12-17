@@ -151,6 +151,7 @@ const AppearanceSettings = memo(() => {
                         { label: t('languages.polish', 'Polski'), value: 'pl' },
                         { label: t('languages.turkish', 'Türkçe'), value: 'tr' },
                         { label: t('languages.vietnamese', 'Tiếng Việt'), value: 'vi' },
+                        { label: t('languages.hungarian', 'Magyar'), value: 'hu' },
                         { label: t('languages.hindi', 'हिन्दी'), value: 'hi' },
                         {
                             label: t('languages.brazilianPortuguese', 'Português (Brasil)'),
